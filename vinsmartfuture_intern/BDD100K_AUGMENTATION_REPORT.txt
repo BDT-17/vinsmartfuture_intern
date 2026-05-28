@@ -1,0 +1,522 @@
+Project Report
+
+Repo: d:\VIN\vinsmartfuture\sd3.5\vinsmartfuture_intern
+
+Current notebook:
+- sd3-5.ipynb is the active Kaggle experiment notebook.
+- kaggle_runner.ipynb and trainsd3-5.ipynb are earlier runner copies.
+
+Project Goal
+
+The project has moved from lung segmentation / in-car cabin augmentation to
+BDD100K road-facing dashcam augmentation using Stable Diffusion 3.5 img2img and
+LoRA fine-tuning.
+
+Main goal:
+- generate synthetic driving-scene images under different weather and
+  time-of-day conditions
+- preserve road layout, lane geometry, vehicle positions, object consistency,
+  and camera perspective
+- support future Camera AI / perception experiments
+
+Dataset
+
+Kaggle dataset root:
+/kaggle/input/datasets/alvaromalfaro/bdd100k/bdd100k
+
+Images:
+/kaggle/input/datasets/alvaromalfaro/bdd100k/bdd100k/images/100k/train
+/kaggle/input/datasets/alvaromalfaro/bdd100k/bdd100k/images/100k/val
+/kaggle/input/datasets/alvaromalfaro/bdd100k/bdd100k/images/100k/test
+
+Labels:
+/kaggle/input/datasets/alvaromalfaro/bdd100k/bdd100k/labels/train
+/kaggle/input/datasets/alvaromalfaro/bdd100k/bdd100k/labels/val
+/kaggle/input/datasets/alvaromalfaro/bdd100k/bdd100k/labels/test
+
+Sample label JSON:
+{
+  "name": "cabf7be1-f1a7e00d",
+  "frames": [...],
+  "attributes": {
+    "weather": "partly cloudy",
+    "scene": "highway",
+    "timeofday": "daytime"
+  }
+}
+
+The notebook reads:
+- weather
+- scene
+- timeofday
+
+These metadata fields are used to build training captions and output manifest
+metadata.
+
+Training Goal
+
+Fine-tune a LoRA adapter for SD3.5 Medium so the model learns BDD100K dashcam
+domain conditions:
+- rainy
+- foggy
+- clear / cloudy / partly cloudy
+- daytime / night / dawn / dusk
+- highway / city street / residential scene context
+
+Example training caption:
+BDD100K dashcam road scene, preserve road layout and traffic objects,
+realistic driving scene, weather rainy, time daytime, scene city street
+
+Training relationship:
+caption condition -> real BDD100K driving image
+
+After training, img2img inference is used to produce weather and time-of-day
+augmentation.
+
+LoRA Details
+
+LoRA is applied to SD3.5 MM-DiT transformer attention projections:
+target_modules = ["to_q", "to_k", "to_v", "to_out.0"]
+
+Frozen modules:
+- VAE
+- text_encoder
+- text_encoder_2
+- text_encoder_3 if present
+
+Default:
+LORA_RANK = 16
+
+Fallback if OOM on Kaggle T4:
+LORA_RANK = 8
+
+LoRA output:
+/kaggle/working/sd35-lora-output/transformer_peft
+
+Expected files:
+- adapter_model.safetensors
+- adapter_config.json
+
+This is not a .pth checkpoint. It is a PEFT/Diffusers LoRA adapter.
+
+Augmentation Variants
+
+EDA finding:
+- weather is heavily imbalanced: clear dominates, foggy is almost absent
+- timeofday has useful daytime/night coverage, but dawn/dusk is minority
+- scene is dominated by city street, with tunnel/parking lot nearly absent
+
+Therefore the default augmentation policy now prioritizes minority target
+domains instead of sampling all variants uniformly.
+
+Current default variants:
+AUGMENTATION_VARIANTS = [
+    "foggy_road",
+    "rainy_road",
+    "snowy_road",
+    "night_low_light",
+    "rainy_night",
+    "foggy_morning",
+]
+
+Meanings:
+- clear_day: convert night/dusk scenes to clear daytime, dry road, sunlight
+- dusk_low_light: low-light dashcam appearance with headlights/street lights
+- night_low_light: daytime to realistic night driving
+- rainy_road: rainy weather, wet windshield, wet asphalt, reflections
+- rainy_night: combined rainy + night target for hard adverse conditions
+- foggy_road: fog/haze, low visibility
+- foggy_morning: foggy dawn/morning target for rare fog + dawn/dusk coverage
+- snowy_road: snow/cold overcast target, preferably from overcast sources
+- motion_blur: mild dashcam motion blur
+- exposure_shift: camera exposure/tone shift
+
+Optional utility variants such as clear_day, dusk_low_light, motion_blur, and
+exposure_shift are still supported, but they are no longer the main default
+mix because the EDA showed the dataset needs more adverse-weather balancing.
+
+Prompt Design
+
+Problem found:
+- prompts were too long and exceeded CLIP 77-token limit
+- weather target text could be truncated
+- clear_day had semantic conflict because source metadata could still include
+  "time night"
+
+Current fix:
+- prompts are short
+- target condition is placed at the beginning
+- clear_day uses a dedicated prompt and does not append source timeofday
+  metadata
+
+Current clear_day prompt:
+convert night driving scene to realistic clear daytime, natural sunlight,
+blue sky, dry asphalt, realistic dashcam camera, preserve lane geometry,
+preserve vehicles, preserve road layout
+
+Current clear_day negative prompt:
+night, darkness, low light, black sky, headlights dominant,
+street lights dominant, blurry, distorted cars, changed layout,
+extra objects, unrealistic lighting
+
+Other examples:
+"rainy_road": "convert to rainy weather, wet windshield, wet asphalt, reflections"
+"foggy_road": "convert to foggy weather, dense haze, low visibility"
+"dusk_low_light": "convert to dusk low light, headlights on, street lights"
+"snowy_road": "convert to snowy weather, light snow, cold overcast sky, snowy roadside, preserve road layout"
+"night_low_light": "convert daytime road scene to realistic night driving, dark sky, headlights on, street lights, preserve lane geometry and vehicles"
+
+Hyperparameters
+
+Early weak settings:
+AUGMENTATION_STRENGTH = 0.22
+GUIDANCE_SCALE = 4.5
+NUM_INFERENCE_STEPS = 24
+
+Manual test that produced clearer changes:
+AUGMENTATION_STRENGTH = 0.6
+GUIDANCE_SCALE = 7
+NUM_INFERENCE_STEPS = 32
+
+Current notebook uses variant-specific settings.
+
+Current clear_day night-to-day settings:
+VARIANT_STRENGTHS["clear_day"] = 0.68
+VARIANT_GUIDANCE_SCALES["clear_day"] = 8.5
+VARIANT_NUM_INFERENCE_STEPS["clear_day"] = 40
+
+Other weather variants use stronger settings than the original defaults:
+- rainy_road: strength 0.58, guidance 7.8, steps 38
+- foggy_road: strength 0.58, guidance 7.8, steps 38
+- snowy_road: strength 0.60, guidance 7.8, steps 38
+- night_low_light: strength 0.62, guidance 8.0, steps 38
+- rainy_night: strength 0.64, guidance 8.2, steps 40
+- foggy_morning: strength 0.62, guidance 8.0, steps 40
+- dusk_low_light: strength 0.52, guidance 7.5, steps 36
+
+Do not push strength above about 0.75 unless necessary, because it can damage
+lane geometry, object identity, and scene layout.
+
+Sampling Logic
+
+EDA-aware variant weights:
+AUGMENTATION_VARIANT_WEIGHTS = {
+    "foggy_road": 0.24,
+    "rainy_road": 0.20,
+    "snowy_road": 0.18,
+    "night_low_light": 0.16,
+    "rainy_night": 0.12,
+    "foggy_morning": 0.10,
+    "clear_day": 0.04,
+    "dusk_low_light": 0.05,
+    "motion_blur": 0.02,
+    "exposure_shift": 0.02,
+}
+
+The job builder now uses weighted sampling with these values. This means
+target_per_bucket=200 no longer produces an equal number per variant. It
+produces more fog/rain/snow/night images, matching the imbalance found in EDA.
+
+For clear_day:
+- the notebook prioritizes source images with timeofday in:
+  night, dawn/dusk, dusk, dawn
+- this makes the smoke test focus on the difficult night-to-day case
+
+For rainy_road/foggy_road:
+- the notebook avoids choosing source images that already match the target
+  weather when alternatives exist
+
+For snow:
+- snowy_road prefers overcast or partly cloudy sources
+
+For night targets:
+- night_low_light and rainy_night prefer daytime sources
+
+For foggy morning:
+- foggy_morning prefers clear/overcast/partly cloudy daytime sources, then
+  converts them toward foggy dawn/dusk
+
+GPU / Kaggle T4 x2
+
+Training:
+- LoRA training remains single GPU on TRAIN_DEVICE = "cuda:0"
+
+Generation:
+- augmentation can use both T4 GPUs
+- USE_ALL_GPUS_FOR_AUGMENTATION = True
+- AUGMENTATION_DEVICES = None
+
+Expected log:
+Using augmentation devices: ['cuda:0', 'cuda:1']
+
+How it works:
+- each GPU loads one img2img pipeline
+- generation jobs are split across GPUs
+
+Important:
+T4 x2 does not combine VRAM into 32GB. It only helps throughput by running
+generation jobs in parallel.
+
+Bugs Encountered And Fixes
+
+1. Meta tensor crash
+
+Error:
+Cannot copy out of meta tensor; no data!
+
+Cause:
+two Diffusers pipelines were loaded in parallel, causing a race with meta tensor
+initialization.
+
+Fix:
+- serialize pipeline loading with PIPELINE_LOAD_LOCK
+- use low_cpu_mem_usage=False
+- set CUDA device explicitly with torch.cuda.set_device(...)
+
+2. Scanner was too slow
+
+Cause:
+- full BDD100K scan
+- per-image JSON checks
+- Path.glob/sort over many files
+
+Fix:
+- MAX_TRAIN_IMAGES = 500 for fast scan
+- os.scandir for faster file listing
+
+3. OOM during generation
+
+Cause:
+BDD100K source images were passed to img2img at original large resolution.
+
+Fix:
+source = resize_center_crop(load_source_image(record.path), resolution=RESOLUTION)
+
+Memory settings:
+pipe.enable_vae_slicing()
+pipe.enable_vae_tiling()
+pipe.enable_attention_slicing()
+
+4. Flax warning
+
+Warning:
+Flax classes are deprecated...
+
+This is not a runtime error.
+
+Fix:
+os.environ["DIFFUSERS_VERBOSITY"] = "error"
+diffusers_logging.set_verbosity_error()
+warnings.filterwarnings(...)
+
+Dependency pin:
+diffusers>=0.30.0,<1.0.0
+
+Bucket
+
+Current bucket:
+SCENE_BUCKETS = ["road_scene"]
+
+Purpose:
+- group images for sampling
+- control generated image count through target_per_bucket
+- organize output folder structure
+
+Example:
+target_per_bucket = 6
+
+With one bucket, this generates 6 images per selected split.
+
+Output:
+/kaggle/working/generated_bdd100k_road_aug/train/road_scene/images/
+
+If future buckets are split by scene/weather, total generated images will scale
+by number of buckets.
+
+Output And Manifest
+
+Generated images:
+/kaggle/working/generated_bdd100k_road_aug/{split}/road_scene/images/
+
+Manifest:
+/kaggle/working/generated_bdd100k_road_aug/manifest.csv
+
+Current manifest columns:
+- split
+- bucket
+- source_weather
+- source_timeofday
+- source_scene
+- target_weather
+- target_timeofday
+- variant
+- source_path
+- label_path
+- output_path
+- seed
+
+target_weather and target_timeofday were added so that downstream metrics,
+weather classifiers, or VLM judges can directly compare intended target
+condition against generated output.
+
+Training Logs And Metrics
+
+Current notebook writes DS-style artifacts:
+
+Training:
+- /kaggle/working/training_logs/train_log.csv
+- /kaggle/working/training_logs/train_loss_curve.png
+
+Augmentation metrics:
+- /kaggle/working/metrics/augmentation_metrics.csv
+- /kaggle/working/metrics/augmentation_metrics_summary.csv
+- /kaggle/working/metrics/augmentation_metrics_by_variant.png
+
+Implemented lightweight metrics:
+- MSE
+- MAE
+- RMSE
+- PSNR
+- simple SSIM
+- brightness_delta
+- contrast_delta
+- edge_delta
+- RGB histogram_distance
+
+These metrics are useful for quick sanity checks but are not enough to prove
+Camera AI utility.
+
+Evaluation Strategy
+
+FID is useful but not sufficient.
+
+Recommended metric groups:
+
+1. Realism / distribution
+- FID
+- KID
+
+2. Preservation
+- SSIM
+- LPIPS
+- edge/structure metrics
+- object/lane consistency checks if available
+
+3. Target condition success
+- weather/timeofday classifier
+- VLM-as-a-judge rubric
+
+4. Downstream utility
+- object detection mAP
+- segmentation mIoU
+- lane detection F1 / IoU
+- evaluate by weather/timeofday subsets
+
+Recommended primary metric for a Camera AI augmentation project:
+downstream model improvement on validation/test subsets.
+
+If no downstream model is available yet, use temporary proxy metrics:
+- weather target success rate via classifier or VLM judge
+- SSIM/LPIPS-style preservation
+- FID/KID for realism
+
+VLM-as-a-Judge Idea
+
+It is reasonable to save original/augmented pairs and use a VLM judge.
+
+Suggested VLM rubric:
+- weather_success: does output match target weather/timeofday?
+- layout_preservation: road/lane/camera viewpoint preserved?
+- object_preservation: vehicles/pedestrians/signs preserved?
+- realism: does the image look plausible?
+- artifact_score: warping, text, hallucination, distorted cars?
+- pass/fail with short reason
+
+Suggested JSON output:
+{
+  "weather_success": 4,
+  "layout_preservation": 5,
+  "object_preservation": 4,
+  "realism": 4,
+  "artifact_score": 1,
+  "pass": true,
+  "reason": "Rain effect visible, road layout preserved, minor blur."
+}
+
+This should be treated as a supporting evaluator first. Training a separate VLM
+is not necessary at the start; use an existing VLM or a lightweight classifier
+first.
+
+Recommended Run Flow
+
+On Kaggle:
+records = scan_dataset()
+summarize_bdd_attributes(records)
+preview_prompt_samples(records)
+preview_records(records)
+
+Smoke test:
+generated_paths = augment_dataset(
+    records,
+    variants=["foggy_road", "rainy_road", "snowy_road", "night_low_light"],
+    target_per_bucket=6,
+    target_splits=["train"],
+)
+
+Combined adverse-condition smoke test:
+generated_paths = augment_dataset(
+    records,
+    variants=["rainy_night", "foggy_morning"],
+    target_per_bucket=4,
+    target_splits=["train"],
+)
+
+Night-to-day smoke test:
+generated_paths = augment_dataset(
+    records,
+    variants=["clear_day"],
+    target_per_bucket=4,
+    target_splits=["train"],
+)
+
+Train LoRA:
+trained_pipe = train_sd35_lora_on_records(
+    records,
+    max_steps=MAX_TRAIN_STEPS,
+    rank=LORA_RANK,
+)
+
+Plot training curve:
+plot_train_curve(TRAIN_LOG_PATH)
+
+Generate after LoRA:
+generated_paths = augment_dataset(
+    records,
+    # Uses EDA-aware default variants and weights.
+    target_per_bucket=200,
+    target_splits=["train", "val", "test"],
+)
+
+Compute metrics after generation:
+metric_rows = compute_augmentation_metrics()
+summary_rows = summarize_metric_rows(metric_rows)
+plot_metric_summary(summary_rows)
+
+Key Conclusion
+
+Before LoRA training, base SD3.5 img2img can produce useful but limited
+augmentation if prompts and strength are tuned carefully.
+
+The main quality drivers are:
+- short, non-conflicting prompts
+- target condition placed first
+- removing source metadata when it conflicts with target condition
+- variant-specific strength/guidance/step settings
+- EDA-aware weighted sampling for minority weather/time targets
+- preserving road/lane/object geometry
+
+For true domain adaptation, train LoRA with BDD100K metadata captions. The
+weather/timeofday/scene metadata is the main signal that teaches the adapter
+what rainy, foggy, dusk, night, highway, and city street mean in dashcam domain.
+Because EDA shows severe imbalance, the current generation policy intentionally
+creates more fog/rain/snow/night variants than clear/day variants.

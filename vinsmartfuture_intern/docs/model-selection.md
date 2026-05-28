@@ -1,96 +1,78 @@
-# Model Selection: Stable Diffusion 3.5 Medium BF16/FP16
+# Model Selection
 
-## 1. Introduction
+## Project Context
 
-For diffusion model fine-tuning, the selected model must balance generation
-quality, architecture maturity, deployment feasibility, and training stability.
+The project is a BDD100K road-facing dashcam image-to-image augmentation
+pipeline for domain adaptation. The model should generate realistic synthetic
+variants from real driving frames while preserving road geometry, lane layout,
+traffic participants, signs, and camera viewpoint.
 
-After comparing Stable Diffusion 3, Stable Diffusion 3.5, and FLUX-family
-options, this project selects Stable Diffusion 3.5 Medium with BF16/FP16 as the
-main model for fine-tuning and benchmark experiments.
+This is not primarily a free text-to-image generation project.
 
-## 2. Why SD3.5 Medium BF16/FP16
+## Model Strategy
 
-### 2.1 Newer and more complete than SD3 Medium
+### 1. SDXL LoRA baseline
 
-SD3.5 Medium is treated as the stronger successor path compared with SD3
-Medium. It belongs to the newer transformer-based diffusion model family and is
-expected to provide:
+SDXL is the baseline because it is practical and stable on Kaggle T4 16GB. It
+is useful for fast iteration before moving to the target SD3.5 workflow.
 
-- better prompt adherence
-- stronger text-image alignment
-- higher generation quality under similar resource limits
-- improved attention behavior
+The SDXL baseline is intended for:
 
-This makes SD3.5 Medium a better research and implementation target than SD3
-Medium for a modern fine-tuning project.
+- validating dataset format
+- validating prompt templates
+- validating img2img augmentation strength
+- testing evaluation workflow
+- reducing iteration risk on T4
 
-### 2.2 Practical for 12-16GB VRAM
+### 2. SD3.5 Medium LoRA target
 
-SD3.5 Medium is more feasible than large-scale alternatives such as FLUX or
-SD3.5 Large Turbo. With careful training settings, LoRA fine-tuning can target
-common constrained environments such as:
+Stable Diffusion 3.5 Medium is the target model because it provides a more
+modern diffusion transformer architecture and stronger prompt/image alignment
+potential than older U-Net-centered workflows.
 
-- Kaggle T4 16GB
-- Colab/P100-style environments
-- consumer GPUs around 12-16GB VRAM
+The SD3.5 target path should:
 
-Expected memory-saving techniques:
+- use BF16/FP16 precision
+- freeze text encoders
+- train LoRA adapters on MM-DiT attention projection layers
+- use AdamW8bit
+- enable gradient checkpointing
+- use batch size 1
+- cache latents where possible
+- start with rank 8 or 16
 
-- gradient checkpointing
-- xFormers or memory-efficient attention when available
-- small batch size
-- gradient accumulation
-- 8-bit optimizer
-- LoRA instead of full fine-tuning
+### 3. Fallback policy
 
-This gives the project a practical balance between modern architecture and
-hardware feasibility.
+If SD3.5 Medium hits OOM on Kaggle T4 16GB:
 
-### 2.3 BF16/FP16 is preferred over NF4 for fine-tuning
+- reduce resolution
+- reduce LoRA rank
+- reduce training/inference batch size to 1
+- avoid or disable T5 where possible
+- return to the SDXL baseline for stable experiments
 
-NF4 or 4-bit quantization is mainly useful for low-VRAM inference. For training,
-especially diffusion LoRA fine-tuning, quantization can increase the risk of:
+## Why BF16/FP16 over NF4 for training
 
-- unstable gradients
-- harder-to-control loss convergence
-- artifacts
-- lower reproducibility
+NF4 or 4-bit quantization is mainly useful for low-VRAM inference. For LoRA
+fine-tuning, BF16/FP16 is preferred because it is expected to provide more
+stable gradients and more reproducible training behavior.
 
-BF16/FP16 preserves more numerical precision and is therefore preferred for the
-main training workflow.
+## Models Not Prioritized as Primary Path
 
-### 2.4 Modern transformer diffusion direction
-
-SD3.5 belongs to the modern transformer-based diffusion direction, unlike older
-U-Net-centered latent diffusion workflows such as SDXL. This gives the project:
-
-- stronger text-image interaction through attention
-- better prompt adherence potential
-- stronger research relevance
-- a more practical path than FLUX under limited VRAM
-
-## 3. Models not prioritized
-
-| Model | Reason not prioritized |
+| Model | Reason |
 | --- | --- |
-| SD3 Medium BF16 | Older architecture path and weaker expected quality than SD3.5 Medium. |
-| SD3 Medium NF4 | Better suited for inference than fine-tuning; higher training instability risk. |
-| SD3.5 Medium NF4 | Useful for inference, but BF16/FP16 is preferred for stable LoRA training. |
-| SD3.5 Large Turbo NF4 | Large parameter count and distilled/few-step behavior make stable fine-tuning less ideal. |
-| SD3.5 Large Turbo BF16 | Too VRAM-heavy for 16GB-class environments. |
-| FLUX.1-dev FP16 | Strong quality, but training cost and VRAM requirements exceed the current constraint. |
-| FLUX FP8/NF4 | Possible for experimental workflows, but more complex and less practical for this project. |
+| SD3 Medium BF16 | Older target than SD3.5 Medium. |
+| SD3 Medium NF4 | Better suited for inference than stable training. |
+| SD3.5 Medium NF4 | Useful fallback for inference, not the primary training precision. |
+| SD3.5 Large Turbo BF16 | Too heavy for Kaggle T4 16GB. |
+| SD3.5 Large Turbo NF4 | Large and distilled/few-step behavior is not ideal as the first training target. |
+| FLUX FP16 | Strong generation quality but too costly for the current Kaggle T4 constraint. |
+| FLUX FP8/NF4 | Possible experimental path, but more complex than the SDXL -> SD3.5 plan. |
 
-## 4. Decision
+## Decision
 
-Stable Diffusion 3.5 Medium BF16/FP16 is selected as the main model because it
-balances:
+The project uses a two-stage strategy:
 
-- quality
-- modern architecture
-- prompt adherence
-- training stability
-- low-VRAM feasibility
-- practical notebook implementation
-
+1. SDXL LoRA baseline for stable low-VRAM iteration.
+2. SD3.5 Medium LoRA as the target model for the final BDD100K road-scene
+   img2img augmentation pipeline.

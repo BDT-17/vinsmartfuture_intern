@@ -1,42 +1,85 @@
-# SD3.5 Medium Fine-tuning Project
+# SD3.5 BDD100K Road-Scene Img2Img Augmentation Pipeline
 
-This project benchmarks and fine-tunes Stable Diffusion 3.5 Medium using a
-practical low-VRAM workflow, with Kaggle T4 16GB as the first target runtime.
+This project builds an image-to-image augmentation pipeline for BDD100K
+road-facing dashcam domain adaptation.
 
-## Selected model
+The goal is to fine-tune LoRA adapters so the model can generate realistic
+synthetic variants from real road-scene frames while preserving road geometry,
+lane layout, traffic participants, signs, and camera viewpoint.
 
-Stable Diffusion 3.5 Medium, using BF16/FP16 precision for LoRA fine-tuning.
+## Primary Mode
 
-## Project goal
+Image-to-image augmentation, not free text-to-image generation.
 
-Build a reproducible fine-tuning and benchmark workflow that balances:
+Input:
 
-- generation quality
-- modern diffusion transformer architecture
-- training stability
-- feasibility on 12-16GB VRAM GPUs
-- practical notebook deployment
-- research workflows for Camera AI use cases
+- real BDD100K road-facing frame
+- prompt template
+- LoRA adapter
 
-## Initial rationale
+Output:
 
-SD3.5 Medium is selected because it is newer than SD3 Medium, uses a modern
-transformer-based diffusion architecture, and is more practical than larger
-FLUX or SD3.5 Large variants under the target hardware constraints.
+- realistic road-scene variants with controlled changes
+- preserved road geometry, lane layout, objects, and camera viewpoint
 
-Quantized NF4 variants are treated as inference-oriented options, not the
-primary fine-tuning path, because LoRA training is expected to be more stable
-with BF16/FP16.
+## Model Strategy
 
-## Current status
+1. Use an SDXL LoRA baseline for stable iteration on Kaggle T4.
+2. Use SD3.5 Medium LoRA as the target model.
+3. Fallback when OOM:
+   - lower resolution
+   - disable or avoid T5 where possible
+   - return to SDXL baseline
 
-- Workspace scan complete.
-- Model selection context captured.
-- Blueprint draft created.
-- Existing survey source detected at `docs/survey.xlsx`.
+## Training Plan
 
-## Project documents
+- Freeze text encoders.
+- Train LoRA adapters on MM-DiT attention projection layers.
+- Use AdamW8bit.
+- Enable gradient checkpointing.
+- Use batch size 1.
+- Cache latents where possible.
+- Start with LoRA rank 8 or 16.
+
+## Augmentation Targets
+
+- clear day
+- dusk/night or low light
+- rain/wet road
+- fog/haze
+- motion blur
+- exposure shift
+
+## Evaluation
+
+- geometry preservation
+- lane/object preservation
+- scene consistency
+- realism
+- artifact rate
+- downstream CV utility
+
+## Project Documents
 
 - [Scan report](docs/scan-report.md)
 - [Model selection](docs/model-selection.md)
 - [Blueprint draft](docs/blueprint-draft.md)
+
+## Current Execution File
+
+All runnable code is consolidated into one notebook:
+
+- `kaggle_runner.ipynb`
+
+The notebook includes dependency installation, Hugging Face login, dataset
+folder scanning, multi-image SD3.5 LoRA training, SDXL fallback configuration,
+and batch img2img augmentation functions.
+
+Expected Kaggle dataset input:
+
+- `DATASET_ROOT`: folder containing `bdd100k/images/100k/{train,val,test}`
+- optional `LABEL_ROOT`: folder containing `bdd100k/labels/{train,val,test}`
+- optional `CAPTION_CSV`: CSV with `file_name,caption`
+
+If no caption CSV is provided, the notebook uses a default BDD100K road-scene
+caption for every image.

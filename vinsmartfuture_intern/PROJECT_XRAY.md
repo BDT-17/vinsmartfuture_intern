@@ -1,48 +1,97 @@
 # PROJECT_XRAY
 
 ## 1. Overview
-**Project Name:** Fine-Tuning SD3.5 for Research
-**Status:** Pre-build state / Initialization Phase.
-**Description:** The project aims to establish an efficient, production-grade fine-tuning pipeline for Stable Diffusion 3.5 Medium on a constrained environment (Kaggle T4 16GB). This involves applying generative techniques such as data augmentation, motion-preserving augmentation, and synthetic anomaly generation for Camera AI research.
-**Code Health:** Brand new repository containing only `.codex/` methodologies and a `docs/survey.xlsx`.
 
-## 2. Quick Start
-*Project is currently empty. Setup instructions will be provided after the architecture is established.*
+**Project Name:** SD3.5 BDD100K Road-Scene Img2Img Augmentation Pipeline
 
-## 3. Architecture
-*(To be determined after RRI and Blueprint phases)*
-Planned architecture targets a constrained environment (Kaggle T4 16GB) focusing on LoRA training dynamics.
+**Status:** Pre-build / early scaffold.
 
-## 4. Key Components
-- `docs/survey.xlsx`: Initial survey/requirements document.
+**Description:** The project aims to build a low-VRAM LoRA fine-tuning and
+img2img augmentation pipeline for BDD100K road-facing dashcam domain
+adaptation. The system generates realistic synthetic variants from real driving
+frames while preserving road geometry, lane layout, traffic participants, signs,
+and camera viewpoint.
+
+**Primary Mode:** Image-to-image augmentation. Free text-to-image generation is
+not the main workflow.
+
+**Target Runtime:** Kaggle T4 16GB.
+
+## 2. Architecture
+
+Planned architecture:
+
+1. SDXL LoRA baseline for stable Kaggle T4 iteration.
+2. SD3.5 Medium LoRA as target model.
+3. Fallback path when OOM:
+   - lower resolution
+   - avoid or disable T5 where possible
+   - return to SDXL baseline
+
+## 3. Key Components
+
 - `.codex/`: Vibecode Kit v6.0 methodology files.
-- *(Code components to be scaffolded)*
+- `docs/survey.xlsx`: Initial survey/requirements document.
+- `docs/model-selection.md`: Model strategy and rationale.
+- `docs/blueprint-draft.md`: Pipeline blueprint and requirements.
+- `kaggle_runner.ipynb`: Single Kaggle execution notebook containing dependency
+  installation, Hugging Face login, dataset folder scanning, multi-image SD3.5
+  LoRA training, SDXL fallback configuration, and batch img2img augmentation
+  functions.
 
-## 5. API Reference
-*N/A*
+## 4. Training Requirements
 
-## 6. Database Schema
-*N/A*
+- Freeze text encoders.
+- Train LoRA adapters on MM-DiT attention projection layers.
+- Use AdamW8bit.
+- Enable gradient checkpointing.
+- Use batch size 1.
+- Cache latents where possible.
+- Start with LoRA rank 8 or 16.
 
-## 7. Environment Variables
-*N/A - To be defined for HuggingFace/Kaggle access keys.*
+## 5. Inference Requirements
 
-## 8. Build History (TIP Traceability)
-*No TIPs executed yet.*
+Input:
 
-## 9. Requirements Traceability (RRI)
-*RRI phase pending.*
+- source BDD100K road-facing image
+- prompt template
+- trained LoRA adapter
 
-## 10. Deployment
-*Target deployment: Kaggle environment with T4 16GB GPUs.*
+Generate variants:
 
-## 11. Common Tasks
-- Run X-Ray (Current task)
-- Future tasks: Dataset Preparation, LoRA Training, Inference Testing.
+- clear day
+- dusk/night or low light
+- rain/wet road
+- fog/haze
+- motion blur
+- exposure shift
 
-## 12. Troubleshooting
-*No known issues at this stage.*
+## 6. Evaluation
 
-## 13. Future Improvements
-- Conduct full RRI (Reverse Requirements Interview) to clarify research targets, dataset formatting constraints, and hyperparameter tuning specifics.
-- Propose VISION and BLUEPRINT for the fine-tuning pipeline.
+Evaluation should prioritize:
+
+- geometry preservation
+- lane/object preservation
+- scene consistency
+- realism
+- no visible artifacts
+- downstream computer vision utility
+
+## 7. Current Gaps
+
+- Dataset folder path is auto-detected from common Kaggle BDD100K mount names
+  and configurable through `DATASET_ROOT`.
+- Caption/prompt template format is not locked.
+- SDXL baseline is present as a notebook fallback path, but no SDXL LoRA
+  training loop is implemented yet.
+- SD3.5 training loop is implemented in notebook form, but still needs Kaggle
+  runtime validation with the real dataset.
+- Evaluation metrics are documented but not automated.
+
+## 8. Common Tasks
+
+- Prepare BDD100K road-facing frame dataset.
+- Train SDXL LoRA baseline.
+- Train SD3.5 Medium LoRA target model.
+- Generate img2img augmentation variants.
+- Evaluate road geometry, object consistency, realism, and CV utility.

@@ -1,0 +1,244 @@
+EDA Report — BDD100K Dataset (Road Scene Subset)
+1. Dataset Overview
+Dataset được sử dụng là tập road-scene images từ BDD100K phục vụ cho bài toán:
+Camera AI
+Driving scene understanding
+Weather-aware augmentation
+Time-of-day augmentation
+Domain adaptation cho autonomous driving / in-car vision systems
+Dataset Statistics
+Split
+Images
+Matched Labels
+Weather Labels
+Train
+500
+500
+446
+Validation
+500
+500
+448
+Test
+500
+500
+454
+Total
+1500
+1500
+1348
+
+Fast scan mode được sử dụng với giới hạn:
+MAX_TRAIN_IMAGES = 500
+
+
+2. Metadata Distribution Analysis
+2.1 Weather Distribution
+Weather
+Count
+clear
+780
+overcast
+200
+missing
+152
+rainy
+140
+snowy
+119
+partly cloudy
+106
+foggy
+3
+
+Observations
+Dataset bị mất cân bằng mạnh về weather condition.
+clear chiếm phần lớn dataset (~52%).
+Các điều kiện thời tiết khó như:
+foggy
+snowy
+rainy
+có số lượng thấp hơn đáng kể.
+foggy gần như không đủ dữ liệu để train robust model.
+Implications for Augmentation
+Dataset này phù hợp cho:
+Weather augmentation bằng diffusion models
+Synthetic fog/rain/night generation
+Domain balancing
+Mục tiêu augmentation:
+clear → rainy
+clear → foggy
+daytime → night
+overcast → snowy
+
+để giảm class imbalance trong downstream perception tasks.
+
+2.2 Time-of-Day Distribution
+Time of Day
+Count
+daytime
+784
+night
+610
+dawn/dusk
+101
+missing
+5
+
+Observations
+Dataset tương đối cân bằng giữa:
+daytime
+night
+dawn/dusk là minority class.
+Implications
+Dataset rất phù hợp cho:
+Day-to-night translation
+Illumination adaptation
+Low-light robustness evaluation
+Đặc biệt phù hợp với image-to-image diffusion pipelines như:
+Stable Diffusion 3.5 Medium
+FLUX.1-dev
+cho Camera AI augmentation workflows.
+
+2.3 Scene Distribution
+Scene
+Count
+city street
+929
+highway
+362
+residential
+187
+missing
+11
+parking lot
+7
+tunnel
+4
+
+Observations
+city street chiếm ưu thế tuyệt đối.
+Highway và residential có số lượng trung bình.
+Tunnel và parking lot gần như không đủ sample.
+Implications
+Dataset hiện phù hợp nhất với:
+Urban driving scene augmentation
+Traffic perception
+Object tracking in city environments
+Không phù hợp để:
+tunnel robustness evaluation
+parking scene understanding
+nếu không bổ sung synthetic data.
+
+3. Caption Structure Analysis
+Ví dụ generated caption:
+BDD100K dashcam road scene,
+preserve road layout and traffic objects,
+realistic driving scene,
+weather clear,
+time night,
+scene city street
+
+Caption Design Advantages
+Caption format hiện tại rất phù hợp cho:
+LoRA fine-tuning
+Conditioning diffusion models
+Controlled image generation
+Các thuộc tính semantic được encode rõ ràng:
+Attribute
+Purpose
+weather
+environmental condition
+time
+illumination condition
+scene
+spatial driving context
+
+
+4. Dataset Suitability for Camera AI Augmentation
+Strong Points
+Aspect
+Evaluation
+Real-world dashcam images
+Excellent
+Weather diversity
+Moderate
+Day/Night diversity
+Good
+Urban driving scenes
+Excellent
+Label metadata
+Rich
+Image-to-image augmentation suitability
+Excellent
+
+
+5. Recommended Augmentation Strategy
+Priority Augmentation Targets
+Source Domain
+Target Domain
+clear daytime
+rainy night
+clear daytime
+foggy morning
+overcast
+snowy
+daytime
+night
+
+Recommended Pipeline
+BDD100K Image
+    ↓
+Condition-aware Prompt
+    ↓
+SD3.5 / FLUX Img2Img
+    ↓
+Synthetic Weather Variant
+    ↓
+Weather/Time Verification Model
+    ↓
+Augmented Dataset
+
+
+6. Recommended Evaluation Metrics
+Distribution Metrics
+Weather class balance
+Time-of-day balance
+Scene diversity
+Generation Quality Metrics
+Metric
+Purpose
+CLIP Score
+semantic consistency
+LPIPS
+perceptual similarity
+FID
+distribution realism
+Weather classifier accuracy
+augmentation correctness
+Time-of-day classifier accuracy
+illumination correctness
+
+
+7. Final Conclusion
+BDD100K là dataset phù hợp cho:
+Camera AI research
+Driving scene augmentation
+Weather adaptation
+Day/night domain transfer
+Production-oriented computer vision pipelines
+Dataset đặc biệt phù hợp với:
+diffusion-based image augmentation
+LoRA fine-tuning
+synthetic adverse weather generation
+cho các hệ thống:
+tracking
+perception
+motion understanding
+autonomous driving Camera AI
+Tuy nhiên dataset vẫn tồn tại:
+severe weather imbalance
+thiếu fog/tunnel samples
+urban-scene dominance
+→ cần diffusion augmentation để tăng domain diversity và robustness.
+

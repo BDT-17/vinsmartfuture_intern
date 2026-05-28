@@ -2,118 +2,115 @@
 
 ## Project
 
-Fine-tune and benchmark Stable Diffusion 3.5 Medium with a low-VRAM LoRA
-workflow for constrained research environments.
+SD3.5 BDD100K Road-Scene Img2Img Augmentation Pipeline.
 
-## Current phase
+## Goal
 
-SCAN complete. RRI questions are the next step before locking the final
-blueprint.
+Fine-tune LoRA adapters for BDD100K road-facing dashcam domain adaptation. The
+pipeline should generate realistic synthetic variants from real driving frames
+while preserving road geometry, lane layout, traffic participants, signs, and
+camera viewpoint.
 
-## Assumptions
+## Primary Mode
 
-- Primary model: Stable Diffusion 3.5 Medium
-- Precision: BF16/FP16
-- Fine-tuning method: LoRA
-- Target hardware: 12-16GB VRAM
-- First target environment: Kaggle T4 16GB
-- Secondary target environments: Colab or local consumer GPU
-- Primary interface: notebook-first workflow
-- Full fine-tuning is out of scope for the initial version
-- Existing survey source: `docs/survey.xlsx`
-- Research domain: Camera AI
+Image-to-image augmentation.
 
-## Proposed deliverables
+Free text-to-image generation is out of scope for the primary workflow.
 
-1. Environment setup guide
-2. Dataset preparation guide
-3. Caption and metadata format
-4. LoRA training notebook/script
-5. Memory optimization profile for 12-16GB VRAM
-6. Benchmark prompt set
-7. Evaluation report template
-8. Inference notebook for generated samples
+## Runtime Constraint
 
-## Proposed repository structure
+First target environment: Kaggle T4 16GB.
+
+## Model Plan
+
+1. SDXL LoRA baseline for stable Kaggle T4 iteration.
+2. SD3.5 Medium LoRA as target model.
+3. Fallback if OOM:
+   - lower resolution
+   - lower LoRA rank
+   - batch size 1
+   - no T5 / avoid T5 where possible
+   - SDXL baseline path
+
+## Training Specification
+
+- Freeze text encoders.
+- Train LoRA adapters on MM-DiT attention projection layers.
+- Use AdamW8bit.
+- Enable gradient checkpointing.
+- Use batch size 1.
+- Cache latents where possible.
+- Start with rank 8 or 16.
+
+## Inference Specification
+
+Input:
+
+- source BDD100K road-facing image
+- prompt template
+- LoRA adapter
+
+Generate variants:
+
+- clear day
+- dusk/night or low light
+- rain/wet road
+- fog/haze
+- motion blur
+- exposure shift
+
+## Evaluation Specification
+
+Evaluate:
+
+- geometry preservation
+- lane/object preservation
+- scene consistency
+- realism
+- no artifacts
+- downstream CV utility
+
+## Current Repository Structure
 
 ```text
 .
 |-- README.md
 |-- PROJECT_XRAY.md
+|-- kaggle_runner.ipynb
 |-- docs/
 |   |-- survey.xlsx
+|   |-- scan-report.md
 |   |-- model-selection.md
 |   `-- blueprint-draft.md
-|-- notebooks/
-|   |-- 01_environment_check.ipynb
-|   |-- 02_dataset_preview.ipynb
-|   |-- 03_train_lora_sd35_medium.ipynb
-|   `-- 04_inference_and_benchmark.ipynb
-|-- configs/
-|   `-- train_lora_sd35_medium.yaml
-|-- scripts/
-|   |-- prepare_dataset.py
-|   `-- validate_dataset.py
-|-- prompts/
-|   `-- benchmark_prompts.md
-`-- reports/
-    `-- benchmark_template.md
+`-- .codex/
 ```
 
-## Requirements draft
+## Requirements Draft
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
-| REQ-001 | The project must fine-tune SD3.5 Medium using LoRA. | P0 |
-| REQ-002 | The workflow must target 12-16GB VRAM. | P0 |
-| REQ-003 | The main training precision must be BF16/FP16. | P0 |
-| REQ-004 | The workflow must avoid NF4 as the primary training path. | P0 |
-| REQ-005 | The training process must include memory-saving settings. | P0 |
-| REQ-006 | The project must include repeatable benchmark prompts. | P1 |
-| REQ-007 | The project must document model-selection rationale. | P1 |
-| REQ-008 | The project should support notebook-first execution. | P1 |
-| REQ-009 | The first runtime target should be Kaggle T4 16GB. | P0 |
-| REQ-010 | The workflow should support Camera AI research use cases. | P1 |
+| REQ-001 | The primary workflow must be image-to-image augmentation. | P0 |
+| REQ-002 | The pipeline must preserve road geometry, lane layout, traffic objects, and camera viewpoint. | P0 |
+| REQ-003 | The first runtime target must be Kaggle T4 16GB. | P0 |
+| REQ-004 | The project must include an SDXL LoRA baseline path. | P0 |
+| REQ-005 | The project must target SD3.5 Medium LoRA as the final model path. | P0 |
+| REQ-006 | Text encoders must be frozen during training. | P0 |
+| REQ-007 | LoRA should target MM-DiT attention projection layers for SD3.5. | P0 |
+| REQ-008 | Training must use low-VRAM settings: AdamW8bit, gradient checkpointing, batch size 1. | P0 |
+| REQ-009 | The first LoRA ranks should be 8 and/or 16. | P1 |
+| REQ-010 | Inference must support clear day, dusk/night or low light, rain/wet road, fog/haze, motion blur, and exposure variants. | P1 |
+| REQ-011 | Evaluation must include road geometry, lane/object consistency, realism, artifacts, and downstream CV utility. | P1 |
+| REQ-012 | All runnable Kaggle code must live in a single notebook. | P0 |
+| REQ-013 | The notebook must scan and train on multiple dataset images, not one hard-coded image. | P0 |
 
-## Open RRI questions
+## Open Questions
 
-### Dataset
-
-1. What is the target visual domain?
-2. How many training images do you expect?
-3. Are captions already available?
-4. Should captions be manually written, generated, or mixed?
-5. What resolution should be used for training?
-
-### Training
-
-1. Confirm the first target environment is Kaggle T4 16GB.
-2. Should Colab or local GPU support be included in v1, or deferred?
-3. Should the first milestone prioritize successful training or best quality?
-4. What LoRA rank should be the initial baseline?
-5. How many training steps should the first experiment target?
-
-### Evaluation
-
-1. What benchmark dimensions matter most: identity, style, object fidelity,
-   prompt adherence, or artifact reduction?
-2. How many benchmark prompts should be used?
-3. Should evaluation be qualitative, quantitative, or both?
-4. Do you need before/after comparison against base SD3.5 Medium?
-
-### Output
-
-1. Is the expected final output a notebook, a report, a trained LoRA, or all of
-   them?
-2. Do you need the project to be presentation-ready for a class or research
-   report?
-3. Should the report be written in Vietnamese, English, or bilingual?
-
-## Next checkpoint
-
-Before creating the actual training files, answer the P0 RRI questions:
-
-- target dataset/domain
-- confirmation of Kaggle T4 16GB as first runtime
-- desired final output format
-- benchmark goal
+1. What is the exact Kaggle input mount name for `solesensei_bdd100k` in the target notebook run?
+2. Do captions already exist, or should prompt templates be generated from
+   labels/metadata?
+3. Which SDXL checkpoint should be used as the baseline?
+4. What image resolution should be the first Kaggle T4 target: 512, 640, 768,
+   or another value?
+5. Which downstream CV task should be used to measure utility?
+6. Should augmentation strength be conservative by default to maximize geometry
+   preservation?
